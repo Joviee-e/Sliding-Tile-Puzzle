@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MATRIX PUZZLE // SYS_DECRYPT</title>
+  <link rel="stylesheet" href="style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet" />
+</head>
+<body>
+
+  <!-- Matrix rain canvas -->
+  <canvas id="matrix-rain"></canvas>
+
+  <!-- Scanline overlay -->
+  <div class="scanlines"></div>
+
+  <div class="app-wrapper">
+
+    <header class="hud-header">
+      <div class="hud-corner tl"></div>
+      <div class="hud-corner tr"></div>
+      <div class="title-block">
+        <span class="sys-label">SYS://DECRYPT</span>
+        <h1 class="main-title">MATRIX PUZZLE</h1>
+        <span class="sys-label">PROTOCOL_v4.16</span>
+      </div>
+    </header>
+
+    <main class="puzzle-area">
+      <div class="puzzle-frame">
+        <div class="frame-corner fc-tl"></div>
+        <div class="frame-corner fc-tr"></div>
+        <div class="frame-corner fc-bl"></div>
+        <div class="frame-corner fc-br"></div>
+        <div id="puzzle-board"></div>
+      </div>
+    </main>
+
+    <div id="solved-overlay" class="solved-overlay hidden">
+      <div class="solved-inner">
+        <div class="solved-glitch" data-text="PUZZLE SOLVED">PUZZLE SOLVED</div>
+        <p class="solved-sub">// DECRYPTION COMPLETE</p>
+        <button class="btn-restart solved-restart" id="btn-solved-restart">[ REINITIALIZE ]</button>
+      </div>
+    </div>
+
+    <footer class="hud-footer">
+      <button class="btn-restart" id="btn-restart">
+        <span class="btn-bracket">[</span>
+        REINITIALIZE MATRIX
+        <span class="btn-bracket">]</span>
+      </button>
+    </footer>
+
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
