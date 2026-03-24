@@ -1,5 +1,6 @@
 /* ============================================================
    MATRIX PUZZLE — script.js
+   3×3 (8-puzzle) — Medium Difficulty (~2-3 min solve time)
    Pure Vanilla JS — No frameworks
    ============================================================ */
 
@@ -10,16 +11,16 @@
 ────────────────────────────────────────────── */
 const CONFIG = {
   IMAGE_PATH: 'photos/puzzle.jpg',   // Change to any square image
-  GRID:       4,
-  TILE_COUNT: 16,                     // 4×4
-  EMPTY_IDX:  15,                     // last tile is the hole
+  GRID:       3,
+  TILE_COUNT: 9,                      // 3×3
+  EMPTY_IDX:  8,                      // last tile is the hole (index 8)
 };
 
 /* ──────────────────────────────────────────────
    STATE
 ────────────────────────────────────────────── */
 let state = {
-  tiles:         [],   // array of 16 values; value = original tile index (15 = empty)
+  tiles:         [],   // array of 9 values; value = original tile index (8 = empty)
   emptyPos:      0,    // flat index of the empty slot
   shuffleIndex:  0,    // cycles through shuffle patterns
   isSolved:      false,
@@ -50,11 +51,9 @@ let state = {
   function draw() {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-
     ctx.font = `${FONT_SIZE}px Share Tech Mono, monospace`;
 
     for (let i = 0; i < drops.length; i++) {
-      // Vary brightness: some chars brighter (head of stream)
       const isHead = drops[i] * FONT_SIZE > 0 && drops[i] * FONT_SIZE < canvas.height;
       ctx.fillStyle = isHead ? '#00ff41' : '#007a1f';
       const char = CHARS[Math.floor(Math.random() * CHARS.length)];
@@ -88,22 +87,13 @@ function countInversions(arr) {
   return inv;
 }
 
-/** Row of empty tile from bottom (1-indexed) */
-function emptyRowFromBottom(arr) {
-  const emptyFlat = arr.indexOf(CONFIG.EMPTY_IDX);
-  const row = Math.floor(emptyFlat / CONFIG.GRID); // 0-indexed from top
-  return CONFIG.GRID - row;                         // 1-indexed from bottom
-}
-
-/** Is this 4×4 board solvable? */
+/**
+ * 3×3 (odd grid width) solvability rule:
+ * A state is solvable if and only if the number of inversions is EVEN.
+ * (The blank tile's row doesn't matter for odd-width grids.)
+ */
 function isSolvable(arr) {
-  const inv = countInversions(arr);
-  const emptyRow = emptyRowFromBottom(arr);
-  // Standard 15-puzzle solvability rule (even grid width):
-  // solvable if (inversions even && empty on odd row from bottom)
-  //          or (inversions odd  && empty on even row from bottom)
-  if (emptyRow % 2 === 0) return inv % 2 === 1;
-  return inv % 2 === 0;
+  return countInversions(arr) % 2 === 0;
 }
 
 /** Flat index → {row, col} */
@@ -124,19 +114,22 @@ function areNeighbours(a, b) {
 
 /* ──────────────────────────────────────────────
    SHUFFLE PATTERNS
-   Three distinct algorithms, each medium-hard.
+   Three distinct algorithms tuned for ~2-3 min solve time.
+   For 3×3: medium difficulty = 60-100 random moves from solved,
+   targeting 8-14 inversions (out of max 28 possible).
 ────────────────────────────────────────────── */
 
 /**
- * Pattern 0 — "Chaos Walk"
- * Random-walk from the empty tile: picks a random neighbour and swaps.
- * Produces highly varied, medium-hard states.
+ * Core random-walk shuffler.
+ * MOVES controls difficulty. 80-120 gives a solid medium challenge
+ * for a 3×3 — enough scrambling that it takes ~2-3 min to solve,
+ * but not so deep that it becomes frustrating.
  */
-function shuffleChaosWalk(arr, emptyPos) {
-  const MOVES = 280 + Math.floor(Math.random() * 120); // 280-400 random moves
-  let ep = emptyPos;
+function randomWalk(arr, startEmpty, moves) {
+  let ep = startEmpty;
+  let lastEp = -1; // prevent immediate back-tracking (makes scramble more effective)
 
-  for (let m = 0; m < MOVES; m++) {
+  for (let m = 0; m < moves; m++) {
     const { row, col } = idxToRC(ep);
     const candidates = [];
     if (row > 0) candidates.push(rcToIdx(row - 1, col));
@@ -144,7 +137,12 @@ function shuffleChaosWalk(arr, emptyPos) {
     if (col > 0) candidates.push(rcToIdx(row, col - 1));
     if (col < CONFIG.GRID - 1) candidates.push(rcToIdx(row, col + 1));
 
-    const pick = candidates[Math.floor(Math.random() * candidates.length)];
+    // Avoid immediate reversal for better scrambling quality
+    const filtered = candidates.filter(c => c !== lastEp);
+    const pool = filtered.length > 0 ? filtered : candidates;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+
+    lastEp = ep;
     arr[ep] = arr[pick];
     arr[pick] = CONFIG.EMPTY_IDX;
     ep = pick;
@@ -153,71 +151,93 @@ function shuffleChaosWalk(arr, emptyPos) {
 }
 
 /**
- * Pattern 1 — "Spiral Sweep"
- * Applies a pre-seeded spiral rotation sequence then random-walk finishes.
+ * Pattern 0 — "Drift" — pure random walk, 80-100 moves.
+ * Produces a clean, medium-scrambled state.
  */
-function shuffleSpiralSweep(arr, emptyPos) {
-  // First: move empty to top-left corner via random walks
-  let ep = shuffleChaosWalk(arr, emptyPos);
-
-  // Then: execute a fixed spiral sequence of moves (encoded as direction offsets)
-  const SPIRAL = [
-    [0,1],[0,1],[0,1],        // right ×3
-    [1,0],[1,0],[1,0],        // down ×3
-    [0,-1],[0,-1],[0,-1],     // left ×3
-    [-1,0],[-1,0],            // up ×2
-    [0,1],[0,1],              // right ×2
-    [1,0],[1,0],              // down ×2
-    [0,-1],                   // left ×1
-    [-1,0],                   // up ×1
-  ];
-
-  for (const [dr, dc] of SPIRAL) {
-    const { row, col } = idxToRC(ep);
-    const nr = row + dr, nc = col + dc;
-    if (nr >= 0 && nr < CONFIG.GRID && nc >= 0 && nc < CONFIG.GRID) {
-      const ni = rcToIdx(nr, nc);
-      arr[ep] = arr[ni];
-      arr[ni] = CONFIG.EMPTY_IDX;
-      ep = ni;
-    }
-  }
-
-  // Finish with additional chaos
-  ep = shuffleChaosWalk(arr, ep);
-  return ep;
+function shuffleDrift(arr, emptyPos) {
+  const moves = 80 + Math.floor(Math.random() * 21); // 80-100
+  return randomWalk(arr, emptyPos, moves);
 }
 
 /**
- * Pattern 2 — "Column Shuffle"
- * Shuffles columns of logical tile values, then random-walks to solvable state.
- * Produces very scrambled states biased toward column displacement.
+ * Pattern 1 — "Corner Bias" — walks toward corners first, then scrambles.
+ * Tiles end up far from home, creating visually complex states.
  */
-function shuffleColumnBias(arr, emptyPos) {
-  // Temporarily remove empty
-  const withoutEmpty = arr.filter(v => v !== CONFIG.EMPTY_IDX);
+function shuffleCornerBias(arr, emptyPos) {
+  // Push empty to a random corner first
+  const corners = [
+    rcToIdx(0, 0),
+    rcToIdx(0, CONFIG.GRID - 1),
+    rcToIdx(CONFIG.GRID - 1, 0),
+    rcToIdx(CONFIG.GRID - 1, CONFIG.GRID - 1),
+  ];
+  const targetCorner = corners[Math.floor(Math.random() * corners.length)];
 
-  // Shuffle columns: swap tile values that belong to different columns
-  for (let pass = 0; pass < 60; pass++) {
-    const i = Math.floor(Math.random() * withoutEmpty.length);
-    const j = Math.floor(Math.random() * withoutEmpty.length);
-    [withoutEmpty[i], withoutEmpty[j]] = [withoutEmpty[j], withoutEmpty[i]];
+  // Walk toward corner greedily (30 steps)
+  let ep = emptyPos;
+  for (let step = 0; step < 30; step++) {
+    const { row, col } = idxToRC(ep);
+    const { row: tr, col: tc } = idxToRC(targetCorner);
+    const candidates = [];
+    if (row > 0) candidates.push(rcToIdx(row - 1, col));
+    if (row < CONFIG.GRID - 1) candidates.push(rcToIdx(row + 1, col));
+    if (col > 0) candidates.push(rcToIdx(row, col - 1));
+    if (col < CONFIG.GRID - 1) candidates.push(rcToIdx(row, col + 1));
+
+    // Prefer moves that get closer to target corner
+    const preferred = candidates.filter(c => {
+      const rc = idxToRC(c);
+      return (Math.abs(rc.row - tr) + Math.abs(rc.col - tc)) <
+             (Math.abs(row - tr) + Math.abs(col - tc));
+    });
+    const pool = preferred.length > 0 ? preferred : candidates;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    arr[ep] = arr[pick];
+    arr[pick] = CONFIG.EMPTY_IDX;
+    ep = pick;
   }
 
-  // Reinsert empty at a random position
-  const emptyAt = Math.floor(Math.random() * CONFIG.TILE_COUNT);
-  withoutEmpty.splice(emptyAt, 0, CONFIG.EMPTY_IDX);
-  for (let k = 0; k < CONFIG.TILE_COUNT; k++) arr[k] = withoutEmpty[k];
+  // Then random-walk 90 moves for thorough scrambling
+  return randomWalk(arr, ep, 90);
+}
 
-  // Fix solvability if needed by swapping two non-empty tiles
-  if (!isSolvable(arr)) {
-    const nonEmpty = arr.map((v, i) => v !== CONFIG.EMPTY_IDX ? i : -1).filter(i => i !== -1);
-    [arr[nonEmpty[0]], arr[nonEmpty[1]]] = [arr[nonEmpty[1]], arr[nonEmpty[0]]];
+/**
+ * Pattern 2 — "Zigzag" — alternates horizontal and vertical moves,
+ * creating a striped scramble pattern before final random walk.
+ */
+function shuffleZigzag(arr, emptyPos) {
+  let ep = emptyPos;
+  const ZIGZAG_STEPS = 24;
+
+  for (let z = 0; z < ZIGZAG_STEPS; z++) {
+    const { row, col } = idxToRC(ep);
+    let pick;
+    if (z % 2 === 0) {
+      // Prefer horizontal move
+      const horiz = [];
+      if (col > 0) horiz.push(rcToIdx(row, col - 1));
+      if (col < CONFIG.GRID - 1) horiz.push(rcToIdx(row, col + 1));
+      if (horiz.length > 0) {
+        pick = horiz[Math.floor(Math.random() * horiz.length)];
+      }
+    } else {
+      // Prefer vertical move
+      const vert = [];
+      if (row > 0) vert.push(rcToIdx(row - 1, col));
+      if (row < CONFIG.GRID - 1) vert.push(rcToIdx(row + 1, col));
+      if (vert.length > 0) {
+        pick = vert[Math.floor(Math.random() * vert.length)];
+      }
+    }
+    if (pick !== undefined) {
+      arr[ep] = arr[pick];
+      arr[pick] = CONFIG.EMPTY_IDX;
+      ep = pick;
+    }
   }
 
-  // Finish with chaos walk to deeply scramble
-  const ep = arr.indexOf(CONFIG.EMPTY_IDX);
-  return shuffleChaosWalk(arr, ep);
+  // Finish with a solid random walk
+  return randomWalk(arr, ep, 85 + Math.floor(Math.random() * 16)); // 85-100
 }
 
 /** Dispatch to the correct shuffle pattern */
@@ -227,20 +247,23 @@ function applyShuffle(pattern) {
   let ep;
 
   switch (pattern % 3) {
-    case 0: ep = shuffleChaosWalk(arr, CONFIG.EMPTY_IDX); break;
-    case 1: ep = shuffleSpiralSweep(arr, CONFIG.EMPTY_IDX); break;
-    case 2: ep = shuffleColumnBias(arr, CONFIG.EMPTY_IDX); break;
+    case 0: ep = shuffleDrift(arr, CONFIG.EMPTY_IDX); break;
+    case 1: ep = shuffleCornerBias(arr, CONFIG.EMPTY_IDX); break;
+    case 2: ep = shuffleZigzag(arr, CONFIG.EMPTY_IDX); break;
   }
 
-  // Guarantee solvability (shouldn't be needed for walk-based, but safety net)
+  // Guarantee solvability — for odd-width grids, inversion count must be even.
+  // Random-walk always produces solvable states, but this is a safety net.
   if (!isSolvable(arr)) {
     const nonEmpty = arr.map((v, i) => v !== CONFIG.EMPTY_IDX ? i : -1).filter(i => i !== -1);
     [arr[nonEmpty[0]], arr[nonEmpty[1]]] = [arr[nonEmpty[1]], arr[nonEmpty[0]]];
     ep = arr.indexOf(CONFIG.EMPTY_IDX);
   }
 
-  // Reject near-solved states (fewer than 40 inversions = too easy, reshuf)
-  if (countInversions(arr) < 40) return applyShuffle(pattern);
+  // Reject trivially easy states: require at least 5 inversions (out of 28 max).
+  // This ensures the puzzle is never accidentally near-solved.
+  const inv = countInversions(arr);
+  if (inv < 5) return applyShuffle(pattern);
 
   return { tiles: arr, emptyPos: ep };
 }
@@ -265,14 +288,10 @@ function getTileStyle(tileValue) {
   const N   = CONFIG.GRID;
   const bs  = state.boardSize;    // full image rendered size in px
 
-  // Tile image-space row and col
   const origRow = Math.floor(tileValue / N);
   const origCol = tileValue % N;
 
-  // background-size: the whole image fills exactly bs×bs
   const bgSize = `${bs}px ${bs}px`;
-
-  // background-position: shift so the correct slice shows
   const tileSize = bs / N;
   const bpX = -(origCol * tileSize);
   const bpY = -(origRow * tileSize);
@@ -283,13 +302,8 @@ function getTileStyle(tileValue) {
 
 /** Render / update the board DOM */
 function render(justMovedPos = -1) {
-  // Measure board size once
   state.boardSize = board.clientWidth;
-
-  // Clear board
   board.innerHTML = '';
-
-  const N = CONFIG.GRID;
 
   for (let i = 0; i < CONFIG.TILE_COUNT; i++) {
     const tileValue = state.tiles[i];
@@ -297,14 +311,13 @@ function render(justMovedPos = -1) {
 
     const tile = document.createElement('div');
     tile.classList.add('tile');
-    if (isEmpty)      tile.classList.add('empty');
+    if (isEmpty)                        tile.classList.add('empty');
     if (i === justMovedPos && !isEmpty) tile.classList.add('just-moved');
-    if (state.isSolved && !isEmpty) tile.classList.add('solved-glow');
+    if (state.isSolved && !isEmpty)     tile.classList.add('solved-glow');
 
     tile.dataset.pos = i;
 
     if (!isEmpty) {
-      // Image layer
       const img = document.createElement('div');
       img.classList.add('tile-img');
       const { bgSize, bgPos } = getTileStyle(tileValue);
@@ -314,11 +327,9 @@ function render(justMovedPos = -1) {
       img.style.backgroundRepeat   = 'no-repeat';
       tile.appendChild(img);
 
-      // Scan overlay
       const scan = document.createElement('div');
       scan.classList.add('tile-scan');
-      // Stagger animation per tile
-      scan.style.animationDelay = `${(i * 0.19) % 3}s`;
+      scan.style.animationDelay = `${(i * 0.27) % 3}s`;
       tile.appendChild(scan);
 
       tile.addEventListener('click', onTileClick);
@@ -335,20 +346,14 @@ function onTileClick(e) {
   if (state.isSolved) return;
 
   const clickedPos = parseInt(e.currentTarget.dataset.pos, 10);
-
-  // Only allow move if adjacent to empty
   if (!areNeighbours(clickedPos, state.emptyPos)) return;
 
-  // Swap clicked tile with empty
   state.tiles[state.emptyPos] = state.tiles[clickedPos];
   state.tiles[clickedPos] = CONFIG.EMPTY_IDX;
   const movedTo = state.emptyPos;
   state.emptyPos = clickedPos;
 
-  // Check solved
   state.isSolved = checkSolved();
-
-  // Re-render (pass position of tile that just moved, for animation)
   render(movedTo);
 
   if (state.isSolved) {
@@ -396,10 +401,6 @@ function loadImage(url) {
   });
 }
 
-/**
- * Try a list of image paths in order.
- * Falls back to a procedurally generated canvas image if none load.
- */
 async function resolveImage() {
   const candidates = [
     CONFIG.IMAGE_PATH,
@@ -417,7 +418,6 @@ async function resolveImage() {
     } catch (_) { /* try next */ }
   }
 
-  // Generate a fallback canvas image
   return generateFallbackImage();
 }
 
@@ -429,11 +429,9 @@ function generateFallbackImage() {
   canvas.height = SIZE;
   const ctx = canvas.getContext('2d');
 
-  // Background
   ctx.fillStyle = '#020a04';
   ctx.fillRect(0, 0, SIZE, SIZE);
 
-  // Matrix character grid
   const CHARS = '01アイウエオカキ<>{}[]';
   const CELL  = 32;
   ctx.font = `bold ${CELL * 0.75}px Share Tech Mono, monospace`;
@@ -448,16 +446,14 @@ function generateFallbackImage() {
     }
   }
 
-  // Grid lines
   ctx.strokeStyle = 'rgba(0,255,65,0.15)';
   ctx.lineWidth = 1;
-  for (let i = 0; i <= 4; i++) {
-    const v = (SIZE / 4) * i;
+  for (let i = 0; i <= 3; i++) {
+    const v = (SIZE / 3) * i;
     ctx.beginPath(); ctx.moveTo(v, 0); ctx.lineTo(v, SIZE); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, v); ctx.lineTo(SIZE, v); ctx.stroke();
   }
 
-  // Glowing circle center
   const grad = ctx.createRadialGradient(SIZE/2, SIZE/2, 20, SIZE/2, SIZE/2, 200);
   grad.addColorStop(0, 'rgba(0,255,65,0.25)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
@@ -471,26 +467,19 @@ function generateFallbackImage() {
    INIT
 ────────────────────────────────────────────── */
 async function init() {
-  // Wire buttons
   document.getElementById('btn-restart').addEventListener('click', restart);
   document.getElementById('btn-solved-restart').addEventListener('click', restart);
 
-  // Resolve image
   state.imageUrl = await resolveImage();
   state.imageLoaded = true;
 
-  // Initial shuffle
   const { tiles, emptyPos } = applyShuffle(state.shuffleIndex);
   state.tiles    = tiles;
   state.emptyPos = emptyPos;
   state.shuffleIndex++;
 
-  // Wait for layout, then render
-  requestAnimationFrame(() => {
-    render();
-  });
+  requestAnimationFrame(() => { render(); });
 
-  // Handle window resize: re-render to recalculate background positions
   let resizeTimer;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
@@ -498,5 +487,4 @@ async function init() {
   });
 }
 
-// Kick off
 document.addEventListener('DOMContentLoaded', init);
